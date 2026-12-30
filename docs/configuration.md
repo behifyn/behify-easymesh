@@ -14,6 +14,18 @@ Behify generates a secret with `openssl rand -hex 16` and highlights the 32-char
 
 Sensitive settings are stored in `/etc/behify-easymesh/mesh.env`; EasyTier reads the secret through `/etc/behify-easymesh/easytier.toml`. Both files are root-only mode `0600`. The systemd unit and process arguments do not contain the secret.
 
+## Edit Mesh Configuration
+
+Select **14) Edit Mesh Configuration** on a server with an existing managed mesh. Review the current values, select a setting, and press Enter to keep a field. Choose **9** to review changes and confirm with `y`. Choose **0** to discard the session.
+
+In **Manage Peers**, use `a` to add, `e` to edit by number, or `d` to delete by number. If a server's public IP changes, edit its entry on each initiating server. Enter the new IP or hostname and press Enter twice to keep the port and protocol. Press Enter to return to the editor. Removing the last peer leaves the listeners available for incoming connections.
+
+Peers support IPv4, IPv6 and hostnames with tcp, udp, ws or wss. Listener addresses use space-separated URLs such as `udp://[::]:2090 udp://0.0.0.0:2090`. Changing the default protocol or listeners preserves each peer's own protocol and port.
+
+Coordinate **Network Secret** changes across all members. A mismatch can disconnect the mesh. Confirm the secret change first, then use the same generated or custom secret workflow as during setup. The review only indicates that the secret changed.
+
+Saving creates a private backup under `/etc/behify-easymesh/backups`. An active service restarts to read the new environment. An inactive service reads it at the next start. Startup failure triggers rollback. An unreachable peer alone does not trigger rollback.
+
 ## Peer Direction
 
 For two nodes, one side can initiate with the other node's reachable address while the listening/reverse side leaves peer addresses blank. If that direction fails, try the reverse direction and check UDP reachability, host and provider firewalls, NAT, and another supported protocol. EasyTier may establish direct P2P after one side initiates. Behify does not automatically add reverse peers or alter routing.

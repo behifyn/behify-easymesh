@@ -299,7 +299,7 @@ write_mesh_environment() {
         printf 'EASYMESH_MULTI_THREAD="%s"\n' "$MULTI_THREAD_OPTION"
         printf 'EASYMESH_ENCRYPTION="%s"\n' "$ENCRYPTION_OPTION"
         printf 'EASYMESH_IPV6="%s"\n' "$IPV6_OPTION"
-    } > "$destination"
+    } > "$destination" || return 1
     chmod 0600 "$destination"
 }
 
@@ -393,6 +393,27 @@ restore_mesh_configuration() {
     fi
 }
 
+backup_mesh_configuration() {
+    local backup_dir
+    mesh_configuration_paths_are_safe || {
+        colorize red "Refusing to replace a symlinked path or an unrecognized easymesh.service." bold >&2
+        return 1
+    }
+    mkdir -p "$MESH_CONFIG_DIR/backups" && chmod 0700 "$MESH_CONFIG_DIR/backups" || return 1
+    backup_dir=$(mktemp -d "$MESH_CONFIG_DIR/backups/mesh-$(date +%Y%m%d-%H%M%S).XXXXXX") || return 1
+    chmod 0700 "$backup_dir" || return 1
+    if [[ -f "$SERVICE_FILE" ]]; then
+        cp -p "$SERVICE_FILE" "$backup_dir/easymesh.service" || return 1
+    fi
+    if [[ -f "$MESH_ENV_FILE" ]]; then
+        install -m 0600 "$MESH_ENV_FILE" "$backup_dir/mesh.env" || return 1
+    fi
+    if [[ -f "$MESH_CORE_CONFIG" ]]; then
+        install -m 0600 "$MESH_CORE_CONFIG" "$backup_dir/easytier.toml" || return 1
+    fi
+    printf '%s\n' "$backup_dir"
+}
+
 activate_mesh_configuration() {
     local staged_env="$1" staged_config="$2" staged_service="$3"
     local backup_dir service_existed=0 env_existed=0 config_existed=0 was_active=0 was_enabled=0
@@ -400,24 +421,10 @@ activate_mesh_configuration() {
     local new_config="$MESH_CONFIG_DIR/.easytier.toml.new.$$"
     local new_service="${SERVICE_FILE}.new.$$"
 
-    mesh_configuration_paths_are_safe || {
-        colorize red "Refusing to replace a symlinked path or an unrecognized easymesh.service." bold
-        return 1
-    }
-    backup_dir=$(mktemp -d "$MESH_CONFIG_DIR/backups/mesh-$(date +%Y%m%d-%H%M%S).XXXXXX") || return 1
-    chmod 0700 "$backup_dir"
-    if [[ -f "$SERVICE_FILE" ]]; then
-        service_existed=1
-        cp -p "$SERVICE_FILE" "$backup_dir/easymesh.service" || return 1
-    fi
-    if [[ -f "$MESH_ENV_FILE" ]]; then
-        env_existed=1
-        cp -p "$MESH_ENV_FILE" "$backup_dir/mesh.env" || return 1
-    fi
-    if [[ -f "$MESH_CORE_CONFIG" ]]; then
-        config_existed=1
-        cp -p "$MESH_CORE_CONFIG" "$backup_dir/easytier.toml" || return 1
-    fi
+    backup_dir=$(backup_mesh_configuration) || return 1
+    [[ ! -f "$backup_dir/easymesh.service" ]] || service_existed=1
+    [[ ! -f "$backup_dir/mesh.env" ]] || env_existed=1
+    [[ ! -f "$backup_dir/easytier.toml" ]] || config_existed=1
     systemctl is-active --quiet easymesh.service && was_active=1
     systemctl is-enabled --quiet easymesh.service && was_enabled=1
 
@@ -471,14 +478,15 @@ prompt_encryption_option() {
     colorize cyan "Encryption is enabled by default and recommended."
     read -r -p "[-] Enable EasyTier tunnel encryption? [Y/n]: " choice || return 1
     case "$choice" in
-        ""|[Yy]*) ENCRYPTION_OPTION="" ;;
+        "") ENCRYPTION_OPTION=${1:-} ;;
+        [Yy]*) ENCRYPTION_OPTION="" ;;
         [Nn]*)
             colorize yellow "Without EasyTier encryption, tunnel traffic is unencrypted. Use this only on trusted paths or for payloads already protected end to end." bold
             read -r -p "Disable EasyTier tunnel encryption? [y/N]: " confirm || return 1
             if [[ "$confirm" =~ ^[Yy] ]]; then
                 ENCRYPTION_OPTION="--disable-encryption"
             else
-                ENCRYPTION_OPTION=""
+                ENCRYPTION_OPTION=${1:-}
             fi
             ;;
         *) colorize red "Enter yes or no." bold; return 1 ;;
@@ -492,7 +500,8 @@ prompt_multi_thread_option() {
     read -r -p "[-] Enable multi-thread mode? [y/N]: " choice || return 1
     case "$choice" in
         [Yy]*) MULTI_THREAD_OPTION="--multi-thread" ;;
-        ""|[Nn]*) MULTI_THREAD_OPTION="" ;;
+        "") MULTI_THREAD_OPTION=${1:-} ;;
+        [Nn]*) MULTI_THREAD_OPTION="" ;;
         *) colorize red "Enter yes or no." bold; return 1 ;;
     esac
 }
@@ -593,6 +602,315 @@ connect_network_pool() {
     press_key
     return "$result"
 }
+
+
+# Accept only the fields emitted by write_mesh_environment. Never execute mesh.env.
+read_mesh_environment() {
+    local line key pattern='^EASYMESH_([A-Z0-9_]+)="([^"]*)"$'
+    local -A fields=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ $pattern ]] || return 1
+        key=${BASH_REMATCH[1]}
+        [[ ! -v fields[$key] ]] || return 1
+        fields[$key]=${BASH_REMATCH[2]}
+    done < "$1"
+    for key in IP PEERS HOSTNAME NETWORK_SECRET DEFAULT_PROTOCOL LISTENERS MULTI_THREAD ENCRYPTION IPV6; do
+        [[ -v fields[$key] ]] || return 1
+    done
+    [[ ${#fields[@]} == 9 ]] || return 1
+    IP_ADDRESS=${fields[IP]}
+    PEER_ARGUMENTS=${fields[PEERS]}
+    HOSTNAME=${fields[HOSTNAME]}
+    NETWORK_SECRET=${fields[NETWORK_SECRET]}
+    DEFAULT_PROTOCOL=${fields[DEFAULT_PROTOCOL]}
+    LISTENERS=${fields[LISTENERS]}
+    MULTI_THREAD_OPTION=${fields[MULTI_THREAD]}
+    ENCRYPTION_OPTION=${fields[ENCRYPTION]}
+    IPV6_OPTION=${fields[IPV6]}
+}
+
+# Return a canonical comparison key, keeping the stored spelling untouched.
+mesh_endpoint_key() {
+    local pattern='^(tcp|udp|ws|wss)://(\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9._-]+):([0-9]{1,5})$'
+    local protocol host port
+    [[ "$1" =~ $pattern ]] || return 1
+    protocol=${BASH_REMATCH[1]}
+    host=${BASH_REMATCH[2]}
+    port=${BASH_REMATCH[3]}
+    is_integer_in_range "$port" 1 65535 || return 1
+    if [[ "$host" == \[*\] ]]; then
+        host=$(python3 -c 'import ipaddress, sys; print(ipaddress.IPv6Address(sys.argv[1]))' "${host:1:-1}" 2>/dev/null) || return 1
+        host="[$host]"
+    elif [[ "$host" =~ ^[0-9.]+$ || "$2" == listeners ]]; then
+        is_valid_ip_address "$host" || return 1
+    else
+        is_valid_hostname "$host" && [[ "$host" != *..* ]] || return 1
+        host=${host,,}
+    fi
+    printf '%s://%s:%d\n' "$protocol" "$host" "$((10#$port))"
+}
+
+validate_mesh_endpoints() {
+    local kind="$1" arguments="$2" endpoint key
+    local -a urls
+    local -A seen=()
+    [[ "$kind" == peers && -z "$arguments" ]] && return 0
+    [[ "$arguments" == "--$kind "* && "$arguments" != *$'\n'* ]] || return 1
+    read -r -a urls <<< "${arguments#* }"
+    [[ ${#urls[@]} -gt 0 && "$arguments" == "--$kind ${urls[*]}" ]] || return 1
+    [[ "$kind" != peers || ${#urls[@]} -le 64 ]] || return 1
+    for endpoint in "${urls[@]}"; do
+        key=$(mesh_endpoint_key "$endpoint" "$kind") || return 1
+        [[ ! -v seen[$key] ]] || return 1
+        seen[$key]=1
+    done
+}
+
+validate_mesh_settings() {
+    is_valid_ip_address "$IP_ADDRESS" && [[ "$IP_ADDRESS" != *%* ]] &&
+        is_valid_hostname "$HOSTNAME" && is_valid_network_secret "$NETWORK_SECRET" &&
+        [[ "$DEFAULT_PROTOCOL" =~ ^(tcp|udp|ws|wss)$ ]] &&
+        [[ -z "$MULTI_THREAD_OPTION" || "$MULTI_THREAD_OPTION" == --multi-thread ]] &&
+        [[ -z "$ENCRYPTION_OPTION" || "$ENCRYPTION_OPTION" == --disable-encryption ]] &&
+        [[ -z "$IPV6_OPTION" || "$IPV6_OPTION" == --disable-ipv6 ]] &&
+        validate_mesh_endpoints listeners "$LISTENERS" &&
+        validate_mesh_endpoints peers "$PEER_ARGUMENTS"
+}
+
+manage_mesh_peers() {
+    local action number index url host port protocol candidate i input
+    local -a peers
+    while true; do
+        read -r -a peers <<< "${PEER_ARGUMENTS#--peers }"
+        echo 'Manage Peers'
+        [[ ${#peers[@]} -gt 0 ]] || echo 'No peers (reverse / listener-only)'
+        for i in "${!peers[@]}"; do
+            printf '%d) %s\n' "$((i+1))" "${peers[i]}"
+        done
+        read -r -p '[a] Add  [e] Edit  [d] Delete  [Enter] Back: ' action || return 1
+        case "$action" in
+            ""|0) return 0 ;;
+            a) index=${#peers[@]} ;;
+            e|d)
+                read -r -p 'Peer number: ' number || return 1
+                [[ -n "$number" ]] || continue
+                if [[ ! "$number" =~ ^[1-9][0-9]?$ ]] || ! is_integer_in_range "$number" 1 "${#peers[@]}"; then
+                    echo 'Invalid peer number.'
+                    continue
+                fi
+                index=$((number-1))
+                ;;
+            *) echo 'Invalid action.'; continue ;;
+        esac
+        if [[ "$action" == d ]]; then
+            unset 'peers[index]'
+        else
+            url=${peers[index]:-}
+            host=${url#*://}
+            host=${host%:*}
+            port=${url##*:}
+            protocol=${url%%:*}
+            read -r -p "IP or hostname [$host]: " input || return 1
+            host=${input:-$host}
+            [[ -n "$host" ]] || continue
+            read -r -p "Port [$port]: " input || return 1
+            port=${input:-$port}
+            read -r -p "Protocol tcp/udp/ws/wss [${protocol:-$DEFAULT_PROTOCOL}]: " input || return 1
+            protocol=${input:-${protocol:-$DEFAULT_PROTOCOL}}
+            if [[ "$protocol$host$port" == *[[:space:]]* ]]; then
+                echo 'Enter one peer at a time.'
+                continue
+            fi
+            if [[ "$host" == *:* && "$host" != \[*\] ]]; then
+                host="[$host]"
+            fi
+            peers[index]="$protocol://$host:$port"
+        fi
+        candidate=""
+        [[ ${#peers[@]} == 0 ]] || candidate="--peers ${peers[*]}"
+        if validate_mesh_endpoints peers "$candidate"; then
+            PEER_ARGUMENTS=$candidate
+        else
+            echo 'Invalid or duplicate peer (maximum 64).'
+        fi
+    done
+}
+
+
+check_mesh_edit() {
+    local -a peers listeners
+    read -r -a peers <<< "$PEER_ARGUMENTS"
+    read -r -a listeners <<< "$LISTENERS"
+    EASYMESH_NETWORK_SECRET="$NETWORK_SECRET" "$EASY_CORE" \
+        --config-file "$MESH_CORE_CONFIG" --console-log-level warn --check-config \
+        -i "$IP_ADDRESS" "${peers[@]}" --hostname "$HOSTNAME" \
+        --default-protocol "$DEFAULT_PROTOCOL" "${listeners[@]}" \
+        ${MULTI_THREAD_OPTION:+"$MULTI_THREAD_OPTION"} ${ENCRYPTION_OPTION:+"$ENCRYPTION_OPTION"} \
+        ${IPV6_OPTION:+"$IPV6_OPTION"} >/dev/null 2>&1
+}
+
+restart_edited_mesh() {
+    systemctl restart easymesh.service >/dev/null 2>&1 || return 1
+    # A simple unit may briefly report active before the core exits on startup.
+    sleep 2
+    systemctl is-active --quiet easymesh.service
+}
+
+apply_mesh_edit() {
+    local stage="$1" backup_dir state
+    # Serialize editors and reject a stale preview before replacing the environment.
+    flock -n 9 || { echo 'Cannot lock the mesh configuration.'; return 1; }
+    backup_dir=$(backup_mesh_configuration) || return 1
+    cmp -s "$stage/original" "$backup_dir/mesh.env" &&
+        cmp -s "$stage/easytier.toml" "$backup_dir/easytier.toml" &&
+        cmp -s "$stage/easymesh.service" "$backup_dir/easymesh.service" || {
+            echo 'Configuration changed during editing. Reopen the editor.'
+            return 1
+        }
+    state=$(systemctl is-active easymesh.service) || [[ "$state" == inactive ]] || state=unknown
+    if [[ "$state" != active && "$state" != inactive ]]; then
+        echo 'Cannot determine a stable service state. Changes discarded.'
+        return 1
+    fi
+    mv -f "$stage/mesh.env" "$MESH_ENV_FILE" || return 1
+    # EnvironmentFile is read on start. Leave the unit and its enablement alone.
+    if [[ "$state" == active ]] && ! restart_edited_mesh; then
+        colorize red 'Service startup failed. Restoring previous settings.' bold
+        if install -m 0600 "$backup_dir/mesh.env" "$stage/restore" &&
+            mv -f "$stage/restore" "$MESH_ENV_FILE" && restart_edited_mesh; then
+            colorize yellow 'Previous mesh configuration restored.' bold
+        else
+            colorize red "Rollback needs manual attention. Backup: $backup_dir" bold
+        fi
+        return 1
+    fi
+    colorize green "Mesh settings saved. Backup: $backup_dir" bold
+}
+
+edit_mesh_settings() {
+    local choice value protocol listeners secret field
+    local -a keys=(PEER_ARGUMENTS IP_ADDRESS HOSTNAME DEFAULT_PROTOCOL LISTENERS ENCRYPTION_OPTION MULTI_THREAD_OPTION IPV6_OPTION)
+    local -A labels=([PEER_ARGUMENTS]='Peers' [IP_ADDRESS]='Mesh IP' [HOSTNAME]='Hostname'
+        [DEFAULT_PROTOCOL]='Default protocol' [LISTENERS]='Listeners' [ENCRYPTION_OPTION]='Encryption'
+        [MULTI_THREAD_OPTION]='Multi-thread' [IPV6_OPTION]='IPv6')
+    local initial_secret=$NETWORK_SECRET
+    local -A original=()
+    for field in "${keys[@]}"; do
+        original[$field]=${!field}
+    done
+    while true; do
+        printf '\nEdit Mesh Configuration (Enter keeps current values)\n'
+        printf '1) Manage Peers  %s\n2) Mesh IP  %s\n3) Hostname  %s\n' \
+            "${PEER_ARGUMENTS:-(listener-only)}" "$IP_ADDRESS" "$HOSTNAME"
+        printf '4) Network Secret  [hidden]\n5) Protocol and Listeners  %s  %s\n' "$DEFAULT_PROTOCOL" "${LISTENERS#--listeners }"
+        printf '6) Encryption  %s\n7) Multi-thread  %s\n8) IPv6  %s\n' \
+            "${ENCRYPTION_OPTION:-enabled}" "${MULTI_THREAD_OPTION:-disabled}" "${IPV6_OPTION:-enabled}"
+        echo '9) Review and apply    0) Cancel'
+        read -r -p 'Choice: ' choice || return 1
+        case "$choice" in
+            ""|0) return 0 ;;
+            1) manage_mesh_peers || return 1 ;;
+            2)
+                read -r -p "Mesh IP [$IP_ADDRESS]: " value || return 1
+                is_valid_ip_address "${value:-$IP_ADDRESS}" && [[ "$value" != *%* ]] || { echo 'Invalid IP.'; continue; }
+                IP_ADDRESS=${value:-$IP_ADDRESS}
+                ;;
+            3)
+                read -r -p "Hostname [$HOSTNAME]: " value || return 1
+                is_valid_hostname "${value:-$HOSTNAME}" || { echo 'Invalid hostname.'; continue; }
+                HOSTNAME=${value:-$HOSTNAME}
+                ;;
+            4)
+                colorize yellow 'All mesh members must use the same secret. Changing it on one server can disconnect the mesh.' bold
+                read -r -p 'Change Network Secret? [y/N]: ' value || return 1
+                [[ "$value" =~ ^[Yy](es)?$ ]] || continue
+                secret=$NETWORK_SECRET
+                prompt_network_secret || return 1
+                if ! is_valid_network_secret "$NETWORK_SECRET"; then
+                    NETWORK_SECRET=$secret
+                    echo 'Invalid secret. Use 12-128 safe characters starting with a letter or digit.'
+                fi
+                ;;
+            5)
+                read -r -p "Default protocol tcp/udp/ws/wss [$DEFAULT_PROTOCOL]: " protocol || return 1
+                read -r -p "Space-separated listeners [${LISTENERS#--listeners }]: " listeners || return 1
+                listeners=${listeners:-${LISTENERS#--listeners }}
+                if [[ ! "${protocol:-$DEFAULT_PROTOCOL}" =~ ^(tcp|udp|ws|wss)$ ]] ||
+                    ! validate_mesh_endpoints listeners "--listeners $listeners"; then
+                    echo 'Invalid protocol or listeners. Use e.g. udp://[::]:2090 udp://0.0.0.0:2090'
+                    continue
+                fi
+                DEFAULT_PROTOCOL=${protocol:-$DEFAULT_PROTOCOL}
+                LISTENERS="--listeners $listeners"
+                ;;
+            6) prompt_encryption_option "$ENCRYPTION_OPTION" || continue ;;
+            7) prompt_multi_thread_option "$MULTI_THREAD_OPTION" || continue ;;
+            8)
+                read -r -p 'Enable IPv6? [yes/no, Enter keeps current]: ' value || return 1
+                case "$value" in
+                    "") ;;
+                    [Yy]|[Yy][Ee][Ss]) IPV6_OPTION="" ;;
+                    [Nn]|[Nn][Oo]) IPV6_OPTION="--disable-ipv6" ;;
+                    *) echo 'Enter yes or no.' ;;
+                esac
+                ;;
+            9) break ;;
+            *) echo 'Invalid choice.' ;;
+        esac
+    done
+
+    local changed=0
+    if [[ "$NETWORK_SECRET" != "$initial_secret" ]]; then
+        echo 'Network Secret changed (hidden)'
+        changed=1
+    fi
+    for field in "${keys[@]}"; do
+        [[ "${original[$field]}" != "${!field}" ]] || continue
+        changed=1
+        printf '%s: %s -> %s\n' "${labels[$field]}" "${original[$field]:-(empty)}" "${!field:-(empty)}"
+    done
+    if [[ "$changed" == 0 ]]; then
+        echo 'No changes.'
+        return 0
+    fi
+    if ! validate_mesh_settings || ! check_mesh_edit || ! write_mesh_environment "$stage/mesh.env"; then
+        colorize red 'Mesh validation or staging failed. Changes discarded.' bold
+        return 1
+    fi
+    read -r -p 'Apply these changes? [y/N]: ' choice || return 1
+    [[ "$choice" =~ ^[Yy](es)?$ ]] || return 0
+    apply_mesh_edit "$stage" 9< "$MESH_CONFIG_DIR"
+}
+
+# Installer migrations can retain unit metadata such as PrivateNetwork.
+mesh_unit_settings() {
+    sed -n -E '/^(EnvironmentFile|ExecStart)=/{s/[[:space:]]+$//;p;}' "$1"
+}
+
+edit_mesh_configuration() (
+    local IP_ADDRESS PEER_ARGUMENTS HOSTNAME NETWORK_SECRET DEFAULT_PROTOCOL LISTENERS
+    local MULTI_THREAD_OPTION ENCRYPTION_OPTION IPV6_OPTION
+    umask 077
+    mesh_configuration_paths_are_safe && [[ -f "$MESH_ENV_FILE" && -f "$MESH_CORE_CONFIG" && -f "$SERVICE_FILE" ]] &&
+        [[ "$(stat -c '%u:%a' "$MESH_ENV_FILE")" == "$EUID:600" && "$(stat -c '%u:%a' "$MESH_CORE_CONFIG")" == "$EUID:600" ]] || {
+            colorize red 'A managed mesh with private root-owned configuration is required.' bold
+            return 1
+        }
+    # Keep the stage path in this subshell until its exit handler runs.
+    stage=$(mktemp -d "$MESH_CONFIG_DIR/.mesh-edit.XXXXXX") || return 1
+    trap 'rm -rf -- "$stage"' EXIT
+    # Refuse to overwrite custom layouts or interpret legacy secret-bearing units.
+    write_mesh_core_config "$stage/easytier.toml" && write_mesh_service "$stage/easymesh.service" &&
+        cmp -s "$stage/easytier.toml" "$MESH_CORE_CONFIG" &&
+        cmp -s <(mesh_unit_settings "$stage/easymesh.service") <(mesh_unit_settings "$SERVICE_FILE") &&
+        cp "$SERVICE_FILE" "$stage/easymesh.service" &&
+        cp "$MESH_ENV_FILE" "$stage/original" &&
+        read_mesh_environment "$stage/original" && validate_mesh_settings || {
+            colorize red 'Unsupported or invalid mesh configuration. No changes made.' bold
+            return 1
+        }
+    edit_mesh_settings
+)
 
 
 is_mesh_cli_ready() {
@@ -1231,6 +1549,7 @@ display_menu() {
     colorize magenta "	[11] Uninstall Behify EasyMesh"
     colorize cyan "	[12] Relay / Port Routing"
     colorize cyan "	[13] Diagnostics"
+    colorize cyan "	[14] Edit Mesh Configuration"
     
     echo -e "	[0] Exit" 
     echo ''
@@ -1256,6 +1575,7 @@ read_option() {
         11) run_uninstaller ;;
         12) relay_port_routing ;;
         13) show_diagnostics ;;
+        14) edit_mesh_configuration; press_key ;;
         0) exit 0 ;;
         *) colorize red "	Invalid option!" bold && sleep 1 ;;
     esac

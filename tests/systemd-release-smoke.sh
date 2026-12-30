@@ -142,6 +142,51 @@ if grep -R -Fq "$secret_marker" "$audit_dir" "$service_file" "$mesh_core_config"
     die "Network secret marker leaked through service, argv, journal, or status output."
 fi
 
+# Exercise the migrated unit with the real core and audit the restarted process.
+(
+    set --
+    export EASYMESH_SOURCE_ONLY=1
+    source "$install_dir/easymesh"
+    edit_mesh_configuration <<< $'3\nmesh-edited-ci\n9\ny'
+)
+systemctl is-active --quiet easymesh.service
+! systemctl is-enabled --quiet easymesh.service
+edited_pid=$(systemctl show -p MainPID --value easymesh.service)
+[[ "$edited_pid" =~ ^[1-9][0-9]*$ && "$edited_pid" != "$pid" ]]
+tr '\0' ' ' < "/proc/$edited_pid/cmdline" > "$audit_dir/edited-argv.txt"
+grep -Fq -- '--hostname mesh-edited-ci' "$audit_dir/edited-argv.txt"
+# Reject only the candidate at service start, after real core validation.
+cp "$mesh_env_file" "$work_dir/before-edit-failure"
+install -d /run/systemd/system/easymesh.service.d
+cat > /run/systemd/system/easymesh.service.d/ci-failure.conf <<'EOF'
+[Service]
+ExecStartPre=/usr/bin/test ${EASYMESH_HOSTNAME} != reject-this-edit
+EOF
+systemctl daemon-reload
+(
+    set --
+    export EASYMESH_SOURCE_ONLY=1
+    source "$install_dir/easymesh"
+    if edit_mesh_configuration <<< $'3\nreject-this-edit\n9\ny'; then
+        die "Failed service restart was accepted."
+    fi
+)
+rm -f /run/systemd/system/easymesh.service.d/ci-failure.conf
+systemctl daemon-reload
+cmp "$work_dir/before-edit-failure" "$mesh_env_file"
+systemctl is-active --quiet easymesh.service
+! systemctl is-enabled --quiet easymesh.service
+rollback_pid=$(systemctl show -p MainPID --value easymesh.service)
+[[ "$rollback_pid" =~ ^[1-9][0-9]*$ && "$rollback_pid" != "$edited_pid" ]]
+tr '\0' ' ' < "/proc/$rollback_pid/cmdline" > "$audit_dir/rollback-argv.txt"
+grep -Fq -- '--hostname mesh-edited-ci' "$audit_dir/rollback-argv.txt"
+systemctl status easymesh.service --no-pager > "$audit_dir/edited-status.txt"
+systemctl show easymesh.service --no-pager > "$audit_dir/edited-show.txt"
+journalctl -u easymesh.service --no-pager -o cat > "$audit_dir/edited-journal.txt"
+if grep -R -Fq "$secret_marker" "$audit_dir" "$service_file" "$mesh_core_config"; then
+    die "Mesh editing exposed the network secret."
+fi
+
 # Inactive and enabled must remain inactive and enabled.
 systemctl stop easymesh.service
 systemctl enable easymesh.service

@@ -75,6 +75,7 @@ bash tests/temp-path-regression.sh
 bash tests/neutral-runtime-regression.sh
 bash tests/mesh-config-security.sh
 bash tests/mesh-config-transaction.sh
+bash tests/mesh-edit-regression.sh
 bash tests/mesh-interactive-regression.sh
 bash tests/installer-regression.sh
 bash tests/uninstall-ownership.sh
