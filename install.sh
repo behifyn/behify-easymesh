@@ -39,6 +39,8 @@ MESH_SERVICE_CHANGED=0
 MESH_CONFIG_CHANGED=0
 MESH_CONFIG_EXISTED=0
 TRANSACTION_STARTED=0
+LITERAL_MIGRATION=0
+MESH_ENV_CREATED=0
 
 die() {
     printf 'Error: %s\n' "$*" >&2
@@ -65,13 +67,21 @@ restore_transaction() {
 
     set +e
     trap - ERR
-    if [[ "$SERVICE_WAS_ACTIVE" == "1" && -f "$SERVICE_FILE" ]]; then
+    if [[ "$SERVICE_WAS_ACTIVE" == "1" && -f "$SERVICE_FILE" &&
+          ( "$LITERAL_MIGRATION" == 0 || "$MESH_SERVICE_CHANGED" == 1 ) ]]; then
         systemctl stop easymesh.service >/dev/null 2>&1 || true
     fi
-    if [[ "$MESH_SERVICE_CHANGED" == "1" ]]; then
+    # Never reintroduce a literal secret on the command line. Once the safe
+    # unit is in place the old runtime uses the same translated settings.
+    if [[ "$LITERAL_MIGRATION" == 1 && "$MESH_SERVICE_CHANGED" == 1 ]]; then
+        printf 'Keeping the private secret transport during rollback. Original unit archived under %s/mesh.\n' "$BACKUP_DIR" >&2
+    elif [[ "$MESH_SERVICE_CHANGED" == "1" ]]; then
         cp -a -- "$BACKUP_DIR/mesh/easymesh.service" "$SERVICE_FILE" || rollback_ok=0
     fi
-    if [[ "$MESH_CONFIG_CHANGED" == "1" ]]; then
+    if [[ "$MESH_ENV_CREATED" == 1 && "$MESH_SERVICE_CHANGED" == 0 ]]; then
+        rm -f -- "$MESH_ENV_FILE" || rollback_ok=0
+    fi
+    if [[ "$MESH_CONFIG_CHANGED" == "1" && "$MESH_ENV_CREATED" == 0 ]]; then
         if [[ "$MESH_CONFIG_EXISTED" == "1" ]]; then
             cp -a -- "$BACKUP_DIR/mesh/easytier.toml" "$MESH_CORE_CONFIG" || rollback_ok=0
         else
@@ -98,11 +108,16 @@ restore_transaction() {
     if [[ "$COMMAND_BACKED_UP" == "1" ]]; then
         mv -- "$BACKUP_DIR/command-easymesh" "$COMMAND_PATH" || rollback_ok=0
     fi
+    local reload_ok=1
     if [[ "$MESH_SERVICE_CHANGED" == "1" || "$MESH_CONFIG_CHANGED" == "1" ]]; then
-        systemctl daemon-reload >/dev/null 2>&1 || rollback_ok=0
+        systemctl daemon-reload >/dev/null 2>&1 || { rollback_ok=0; reload_ok=0; }
     fi
-    if [[ "$SERVICE_WAS_ACTIVE" == "1" && -f "$SERVICE_FILE" ]]; then
-        systemctl start easymesh.service >/dev/null 2>&1 || rollback_ok=0
+    if [[ "$SERVICE_WAS_ACTIVE" == "1" && -f "$SERVICE_FILE" &&
+          ( "$LITERAL_MIGRATION" == 0 || "$MESH_SERVICE_CHANGED" == 1 ) ]]; then
+        if [[ "$reload_ok" != 1 ]] || ! systemctl start easymesh.service >/dev/null 2>&1 ||
+           ! systemctl is-active --quiet easymesh.service; then
+            rollback_ok=0
+        fi
     fi
     if [[ "$SERVICE_WAS_ENABLED" == "1" && -f "$SERVICE_FILE" ]]; then
         systemctl is-enabled --quiet easymesh.service || rollback_ok=0
@@ -261,8 +276,27 @@ service_is_owned() {
 }
 
 capture_service_state() {
-    [[ -f "$SERVICE_FILE" ]] || return 0
+    [[ ! -L "$SERVICE_FILE" ]] || die "Refusing a symlinked mesh service."
+    [[ -e "$SERVICE_FILE" ]] || return 0
     service_is_owned || die "Refusing to control an unrecognized or symlinked easymesh.service file."
+    [[ ! -L "$MESH_CONFIG_DIR" && ! -L "$MESH_ENV_FILE" && ! -L "$MESH_CORE_CONFIG" ]] ||
+        die "Refusing symlinked mesh settings."
+    if [[ "$TEST_MODE" != 1 ]]; then
+        [[ "$(stat -c %u:%a "$SERVICE_FILE")" =~ ^0:[0-7][0145][0145]$ ]] ||
+            die "Refusing a non-root or writable mesh unit."
+        [[ ! -e "$MESH_CONFIG_DIR" || "$(stat -c %u:%a "$MESH_CONFIG_DIR")" =~ ^0:[0-7][0145][0145]$ ]] ||
+            die "Refusing a non-root mesh directory."
+    fi
+    prepare_mesh_migration
+    if [[ "$TEST_MODE" != 1 ]]; then
+        local overrides
+        overrides=$(systemctl show -p DropInPaths --value easymesh.service 2>/dev/null) ||
+            die "Cannot verify systemd overrides."
+        [[ -z "$overrides" ]] || die "Refusing systemd overrides."
+    fi
+    if [[ -f "$WORK_DIR/mesh.env" ]]; then
+        LITERAL_MIGRATION=1
+    fi
     systemctl is-active --quiet easymesh.service && SERVICE_WAS_ACTIVE=1
     systemctl is-enabled --quiet easymesh.service && SERVICE_WAS_ENABLED=1
     return 0
@@ -278,7 +312,13 @@ backup_existing_installation() {
     fi
     [[ ! -e "$CORE_DIR/easytier-core" && ! -L "$CORE_DIR/easytier-core" ]] || cp -a -- "$CORE_DIR/easytier-core" "$BACKUP_DIR/core/easytier-core"
     [[ ! -e "$CORE_DIR/easytier-cli" && ! -L "$CORE_DIR/easytier-cli" ]] || cp -a -- "$CORE_DIR/easytier-cli" "$BACKUP_DIR/core/easytier-cli"
-    [[ ! -f "$SERVICE_FILE" ]] || cp -a -- "$SERVICE_FILE" "$BACKUP_DIR/mesh/easymesh.service"
+    if [[ -f "$SERVICE_FILE" ]]; then
+        if [[ "$LITERAL_MIGRATION" == 1 ]]; then
+            install -m 0600 "$SERVICE_FILE" "$BACKUP_DIR/mesh/easymesh.service"
+        else
+            cp -a -- "$SERVICE_FILE" "$BACKUP_DIR/mesh/easymesh.service"
+        fi
+    fi
     if [[ -f "$MESH_CORE_CONFIG" ]]; then
         cp -a -- "$MESH_CORE_CONFIG" "$BACKUP_DIR/mesh/easytier.toml"
         MESH_CONFIG_EXISTED=1
@@ -295,6 +335,126 @@ backup_existing_installation() {
     fi
 }
 
+# Parse the original EasyMesh unit as data. Build all executable directives
+# from the verified package, never from arbitrary systemd command text.
+prepare_mesh_migration() (
+    trap - ERR
+    local original_unit="$SERVICE_FILE" existing_env="$MESH_ENV_FILE" existing_config="$MESH_CORE_CONFIG"
+    set +x
+    set --
+    export EASYMESH_SOURCE_ONLY=1
+    # shellcheck source=easymesh
+    source "$WORK_DIR/application/easymesh" || exit 1
+    umask 077
+    write_mesh_service "$WORK_DIR/template.service" || exit 1
+    write_mesh_core_config "$WORK_DIR/easytier.toml" || exit 1
+    python3 -I - "$original_unit" "$WORK_DIR" <<'PY' || exit 1
+from pathlib import Path
+import re
+import sys
+
+unit, stage = map(Path, sys.argv[1:])
+def require(condition):
+    if not condition:
+        sys.exit("Unsupported or ambiguous EasyMesh unit. No settings were applied.")
+
+# Only directives emitted by the historical writers and their simple unit variants.
+allowed = {"Unit": {"Description": r"[A-Za-z0-9 ._-]+", "After": r"network\.target"},
+           "Service": {"Type": "simple", "PrivateNetwork": "yes", "Restart": "no|on-failure|always",
+                       "EnvironmentFile": r"/etc/behify-easymesh/mesh\.env", "ExecStart": ".+"},
+           "Install": {"WantedBy": r"multi-user\.target"}}
+require(unit.stat().st_size <= 65536)
+raw = unit.read_bytes()
+require(all(b < 128 for b in raw) and all(b in (9,10) or 32 <= b < 127 for b in raw))
+sections, fields = [], {}
+for line in raw.decode("ascii").splitlines():
+    line = line.strip()
+    if not line or line == "# Managed by Behify EasyMesh":
+        continue
+    if line.startswith("["):
+        sections.append(line[1:-1])
+        require(line == "[" + sections[-1] + "]" and sections[-1] in allowed)
+        continue
+    name, sep, value = line.partition("=")
+    require(sections and sep and name not in fields and name in allowed[sections[-1]])
+    require(re.fullmatch(allowed[sections[-1]][name], value))
+    fields[name] = value
+require(sections == ["Unit", "Service", "Install"])
+require({"Description", "ExecStart", "Restart", "WantedBy"} <= fields.keys())
+template = (stage / "template.service").read_text()
+managed = next(line.split("=", 1)[1] for line in template.splitlines() if line.startswith("ExecStart="))
+old = "/root/easytier/easytier-core -i ${EASYMESH_IP} $EASYMESH_PEERS --hostname ${EASYMESH_HOSTNAME} --network-secret ${EASYMESH_NETWORK_SECRET} --default-protocol ${EASYMESH_DEFAULT_PROTOCOL} $EASYMESH_LISTENERS $EASYMESH_MULTI_THREAD $EASYMESH_ENCRYPTION $EASYMESH_IPV6"
+args = fields["ExecStart"].split()
+if "EnvironmentFile" in fields:
+    require(args in (managed.split(), old.split()))
+else:
+    # Generated pre-RC command: a single unescaped literal per field.
+    require(fields["Description"] in ("EasyMesh Network Service", "Behify EasyMesh Network Service"))
+    require(args and args.pop(0) == "/root/easytier/easytier-core")
+    def take(*names):
+        require(args and args.pop(0) in names)
+    def value():
+        require(args and not args[0].startswith("-"))
+        return args.pop(0)
+    def endpoints(flag):
+        take(flag)
+        result = [flag, value()]
+        while args and not args[0].startswith("-"):
+            result.append(value())
+        return " ".join(result)
+    def flag(name):
+        return args.pop(0) if args and args[0] == name else ""
+
+    take("-i", "--ipv4")
+    ip = value()
+    peers = endpoints("--peers") if args and args[0] == "--peers" else ""
+    take("--hostname")
+    hostname = value()
+    if args and args[0].startswith("--network-secret="):
+        secret = args.pop(0).split("=", 1)[1]
+    else:
+        take("--network-secret")
+        secret = value()
+    if len(secret) >= 2 and secret[0] in ("'", '"') and secret[-1] == secret[0]:
+        secret = secret[1:-1]
+    take("--default-protocol")
+    protocol = value()
+    listeners = endpoints("--listeners")
+    values = (ip, peers, hostname, secret, protocol, listeners, flag("--multi-thread"),
+              flag("--disable-encryption"), flag("--disable-ipv6"))
+    require(not args and all(re.fullmatch(r"[a-zA-Z0-9._~@+=,:/\[\] -]*", v) for v in values))
+    require(secret and raw.count(secret.encode()) == 1)
+    keys = "IP PEERS HOSTNAME NETWORK_SECRET DEFAULT_PROTOCOL LISTENERS MULTI_THREAD ENCRYPTION IPV6"
+    with (stage / "mesh.env").open("x") as out:
+        for key, val in zip(keys.split(), values):
+            print('EASYMESH_' + key + '="' + val + '"', file=out)
+
+# Keep the accepted non-command metadata (including service isolation).
+env = "EnvironmentFile=/etc/behify-easymesh/mesh.env"
+lines = [line for line in raw.decode("ascii").splitlines() if line.strip() != env]
+with (stage / "easymesh.service").open("x") as out:
+    for line in lines:
+        if line.strip().startswith("ExecStart="):
+            print(env, file=out)
+            print("ExecStart=" + managed, file=out)
+        else:
+            print(line, file=out)
+PY
+    local settings="$existing_env"
+    if [[ -f "$WORK_DIR/mesh.env" ]]; then
+        [[ ! -e "$existing_env" && ! -e "$existing_config" ]] || exit 1
+        settings="$WORK_DIR/mesh.env"
+    fi
+    [[ -f "$settings" ]] || exit 1
+    # Reuse the interactive editor's complete validators and candidate argv.
+    MESH_CORE_CONFIG="$WORK_DIR/easytier.toml"
+    EASY_CORE="$WORK_DIR/easytier-core"
+    if ! read_mesh_environment "$settings" || ! validate_mesh_settings || ! check_mesh_edit; then
+        printf 'Error: mesh options or candidate validation failed. Unit retained.\n' >&2
+        exit 1
+    fi
+)
+
 migrate_mesh_service_confidentiality() {
     local staged_service="$WORK_DIR/easymesh.service" staged_config="$WORK_DIR/easytier.toml"
     local new_service="${SERVICE_FILE}.new.$$" new_config="${MESH_CORE_CONFIG}.new.$$"
@@ -305,9 +465,7 @@ migrate_mesh_service_confidentiality() {
     }
 
     [[ -f "$SERVICE_FILE" ]] || return 0
-    if grep -Fq -- '--network-secret ${EASYMESH_NETWORK_SECRET}' "$SERVICE_FILE"; then
-        [[ ! -L "$MESH_CONFIG_DIR" && ! -L "$MESH_ENV_FILE" && ! -L "$MESH_CORE_CONFIG" ]] ||
-            mesh_migration_error "Refusing to migrate a symlinked mesh configuration path."
+    if [[ "$LITERAL_MIGRATION" == 0 ]]; then
         [[ -f "$MESH_ENV_FILE" ]] || mesh_migration_error "Managed easymesh.service needs $MESH_ENV_FILE before its secret-safe migration."
         if [[ "$TEST_MODE" != "1" || "$(uname -s)" == "Linux" ]]; then
             [[ "$(stat -c '%a' "$MESH_ENV_FILE")" == "600" ]] ||
@@ -317,49 +475,23 @@ migrate_mesh_service_confidentiality() {
             [[ "$(stat -c '%u' "$MESH_ENV_FILE")" == "0" ]] ||
                 mesh_migration_error "Managed mesh.env must be owned by root before migration."
         fi
-        grep -Fqx 'EnvironmentFile=/etc/behify-easymesh/mesh.env' "$SERVICE_FILE" ||
-            mesh_migration_error "Managed easymesh.service uses an unsupported secret-bearing layout; it was not modified."
-        sed \
-            -e 's|ExecStart=/root/easytier/easytier-core |ExecStart=/root/easytier/easytier-core --config-file /etc/behify-easymesh/easytier.toml --console-log-level warn |' \
-            -e 's| --network-secret ${EASYMESH_NETWORK_SECRET}||' \
-            "$SERVICE_FILE" > "$staged_service"
-    elif grep -Fq -- '--network-secret' "$SERVICE_FILE"; then
-        mesh_migration_error "Managed easymesh.service uses an unsupported secret-bearing layout; it was not modified."
-    elif grep -Fq -- '--config-file /etc/behify-easymesh/easytier.toml' "$SERVICE_FILE" &&
-         grep -Fq -- '--console-log-level warn' "$SERVICE_FILE"; then
-        cp -p -- "$SERVICE_FILE" "$staged_service"
-    else
-        return 0
     fi
 
-    umask 077
-    cat > "$staged_config" <<'EOF'
-[network_identity]
-network_name = "default"
-network_secret = "${EASYMESH_NETWORK_SECRET}"
-EOF
-    grep -Fqx 'EnvironmentFile=/etc/behify-easymesh/mesh.env' "$staged_service" ||
-        mesh_migration_error "Migrated mesh service lost its environment file."
-    grep -Fq -- '--config-file /etc/behify-easymesh/easytier.toml' "$staged_service" ||
-        mesh_migration_error "Migrated mesh service did not select the private EasyTier config."
-    grep -Fq -- '--console-log-level warn' "$staged_service" ||
-        mesh_migration_error "Migrated mesh service did not enforce WARN console logging."
-    ! grep -Fq -- '--network-secret' "$staged_service" ||
-        mesh_migration_error "Migrated mesh service still exposes a network-secret argument."
     if [[ -e "$MESH_CORE_CONFIG" ]] && ! cmp -s "$staged_config" "$MESH_CORE_CONFIG"; then
         mesh_migration_error "Existing EasyTier config is not the Behify-managed minimal config; it was not modified."
     fi
-    EASYMESH_NETWORK_SECRET=BehifyConfigValidationSecret "$WORK_DIR/easytier-core" \
-        --config-file "$staged_config" --console-log-level warn --check-config >/dev/null 2>&1 ||
-        mesh_migration_error "Migrated EasyTier configuration did not pass candidate runtime validation."
 
     if cmp -s "$staged_service" "$SERVICE_FILE" && [[ -f "$MESH_CORE_CONFIG" ]] &&
        cmp -s "$staged_config" "$MESH_CORE_CONFIG" && [[ "$(stat -c '%a' "$MESH_CORE_CONFIG")" == "600" ]]; then
         return 0
     fi
-    [[ "$SERVICE_WAS_ACTIVE" != "1" ]] || systemctl stop easymesh.service >/dev/null 2>&1
     mkdir -p "$MESH_CONFIG_DIR"
     chmod 0700 "$MESH_CONFIG_DIR"
+    if [[ "$LITERAL_MIGRATION" == 1 ]]; then
+        install -m 0600 "$WORK_DIR/mesh.env" "$MESH_ENV_FILE.new.$$"
+        mv -f -- "$MESH_ENV_FILE.new.$$" "$MESH_ENV_FILE"
+        MESH_ENV_CREATED=1
+    fi
     install -m 0600 "$staged_config" "$new_config"
     install -m 0644 "$staged_service" "$new_service"
     mv -f -- "$new_config" "$MESH_CORE_CONFIG"
@@ -367,6 +499,7 @@ EOF
     MESH_CONFIG_CHANGED=1
     mv -f -- "$new_service" "$SERVICE_FILE"
     MESH_SERVICE_CHANGED=1
+    [[ "$SERVICE_WAS_ACTIVE" != "1" ]] || systemctl stop easymesh.service >/dev/null 2>&1
     systemctl daemon-reload >/dev/null 2>&1
 }
 
@@ -377,7 +510,9 @@ activate_runtime() {
         printf 'EasyTier v2.7.2 runtime is already verified; binaries were not replaced.\n'
         return 0
     fi
-    [[ "$SERVICE_WAS_ACTIVE" != "1" ]] || systemctl stop easymesh.service >/dev/null 2>&1
+    if [[ "$SERVICE_WAS_ACTIVE" == 1 && "$MESH_SERVICE_CHANGED" == 0 ]]; then
+        systemctl stop easymesh.service >/dev/null 2>&1
+    fi
     if [[ ! -d "$CORE_DIR" ]]; then
         install -d -m 0755 "$CORE_DIR"
     fi
@@ -418,18 +553,14 @@ validate_service_after_upgrade() {
     local attempt
 
     service_validation_diagnostics() {
-        local service_state journal_output
+        local service_state
 
         service_state=$(systemctl show easymesh.service \
             -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus \
-            -p MainPID -p NRestarts --no-pager 2>&1 || true)
+            -p MainPID -p NRestarts --no-pager 2>/dev/null || true)
         printf 'Service validation state:\n%s\n' "$service_state" | \
             sed -E 's/([Ss]ecret[=:[:space:]]*)[^[:space:]]+/\1[redacted]/g'
-        if command -v journalctl >/dev/null 2>&1; then
-            journal_output=$(journalctl -u easymesh.service -n 20 --no-pager -o cat 2>&1 || true)
-            printf 'Service validation journal (last 20 lines):\n%s\n' "$journal_output" | \
-                sed -E 's/([Ss]ecret[=:[:space:]]*)[^[:space:]]+/\1[redacted]/g'
-        fi
+        # Historical journal records may contain an unredactable legacy command line.
     }
 
     service_validation_failed() {
@@ -514,9 +645,9 @@ TRANSACTION_STARTED=1
 backup_existing_installation
 EXPECTED_CORE_HASH=$(manifest_value easytier_core_sha256)
 EXPECTED_CLI_HASH=$(manifest_value easytier_cli_sha256)
+migrate_mesh_service_confidentiality
 activate_runtime "$EXPECTED_CORE_HASH" "$EXPECTED_CLI_HASH"
 activate_application
-migrate_mesh_service_confidentiality
 validate_service_after_upgrade
 TRANSACTION_STARTED=0
 
