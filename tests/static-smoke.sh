@@ -12,7 +12,7 @@ done < <(find . -type f \( -name '*.sh' -o -name '*.sh.in' \) -print | LC_ALL=C 
 bash -n easymesh relay-manager
 
 grep -Fqx 'BEHIFY_EASYMESH_VERSION=1.0.0' versions.env
-grep -Fqx 'EASYTIER_VERSION=v2.6.4' versions.env
+grep -Fqx 'EASYTIER_VERSION=v2.7.2' versions.env
 grep -Fqx 'SERVICE_FILE="/etc/systemd/system/easymesh.service"' easymesh
 grep -Fqx 'RELAY_SERVICE_NAME="behify-relay.service"' relay-manager
 grep -Fqx 'RELAY_BINARY="$RELAY_BIN_DIR/behify-relayd"' relay-manager
@@ -46,7 +46,7 @@ if grep -Eq 'curl|wget' install.sh; then
     printf 'Offline package installer contains a network command.\n' >&2
     exit 1
 fi
-if grep -Eq '/releases/(latest|download/latest)|/main/' release/build-release.sh release/easytier-v2.6.4-assets.env; then
+if grep -Eq '/releases/(latest|download/latest)|/main/' release/build-release.sh release/easytier-v2.7.2-assets.env; then
     printf 'Release tooling references a moving upstream target.\n' >&2
     exit 1
 fi

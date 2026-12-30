@@ -33,7 +33,7 @@ show_usage() {
         "  sudo easymesh --version" \
         "" \
         "Notes:" \
-        "  EasyTier v2.6.4 is the only supported runtime." \
+        "  EasyTier v2.7.2 is the only supported runtime." \
         "  Runtime installation and upgrades are handled by install.sh." \
         "  Encryption is enabled by default; disabling it requires confirmation." \
         "  Multi-thread mode is disabled by default." \
@@ -186,7 +186,7 @@ verify_installed_runtime() {
     fi
     if [[ ! -f /root/easytier/easytier-core || -L /root/easytier/easytier-core || ! -x /root/easytier/easytier-core ||
           ! -f /root/easytier/easytier-cli || -L /root/easytier/easytier-cli || ! -x /root/easytier/easytier-cli ]]; then
-        printf 'EasyTier v2.6.4 is not installed. Run the verified Behify EasyMesh installer.\n' >&2
+        printf 'EasyTier v2.7.2 is not installed. Run the verified Behify EasyMesh installer.\n' >&2
         return 1
     fi
     if [[ ! -f "$RUNTIME_MANIFEST" ]]; then

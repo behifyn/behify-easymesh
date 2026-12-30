@@ -53,8 +53,8 @@ package_dir=$(find "$work_dir" -mindepth 1 -maxdepth 1 -type d -name 'behify-eas
 resources_created=1
 
 EASYMESH_OFFLINE=1 bash "$package_dir/install.sh"
-"$runtime_dir/easytier-core" --version | grep -Fq '2.6.4'
-"$runtime_dir/easytier-cli" --version | grep -Fq '2.6.4'
+"$runtime_dir/easytier-core" --version | grep -Fq '2.7.2'
+"$runtime_dir/easytier-cli" --version | grep -Fq '2.7.2'
 [[ -L "$command_path" && "$(readlink "$command_path")" == '/opt/behify-easymesh/easymesh' ]]
 
 write_fake_runtime() {
@@ -120,7 +120,7 @@ systemctl is-active --quiet easymesh.service
 EASYMESH_OFFLINE=1 bash "$package_dir/install.sh"
 systemctl is-active --quiet easymesh.service
 ! systemctl is-enabled --quiet easymesh.service
-"$runtime_dir/easytier-core" --version | grep -Fq '2.6.4'
+"$runtime_dir/easytier-core" --version | grep -Fq '2.7.2'
 [[ "$(sha256sum "$mesh_env_file" | awk '{print $1}')" == "$mesh_env_hash" ]]
 [[ "$(stat -c '%a' "$mesh_env_file")" == '600' ]]
 [[ "$(stat -c '%a' "$mesh_core_config")" == '600' ]]
@@ -194,7 +194,7 @@ write_fake_runtime
 EASYMESH_OFFLINE=1 bash "$package_dir/install.sh"
 ! systemctl is-active --quiet easymesh.service
 systemctl is-enabled --quiet easymesh.service
-"$runtime_dir/easytier-core" --version | grep -Fq '2.6.4'
+"$runtime_dir/easytier-core" --version | grep -Fq '2.7.2'
 
 # A post-activation service failure must restore both old binaries and the active state.
 systemctl disable easymesh.service

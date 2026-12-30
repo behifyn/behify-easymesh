@@ -21,7 +21,7 @@ case "${1:-}" in
         rm -f "$state_dir/active"
         ;;
     start|restart)
-        if [[ -f "$state_dir/fail-new-runtime" ]] && grep -Fq '2.6.4' "$MOCK_INSTALL_ROOT/root/easytier/easytier-core" 2>/dev/null; then
+        if [[ -f "$state_dir/fail-new-runtime" ]] && grep -Fq '2.7.2' "$MOCK_INSTALL_ROOT/root/easytier/easytier-core" 2>/dev/null; then
             touch "$state_dir/transient-new-runtime-failure"
         fi
         touch "$state_dir/active"

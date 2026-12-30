@@ -15,7 +15,7 @@ expected_assets=$(printf '%s\n' \
     "SHA256SUMS" \
     "behify-easymesh-v${BEHIFY_EASYMESH_VERSION}-linux-aarch64.tar.gz" \
     "behify-easymesh-v${BEHIFY_EASYMESH_VERSION}-linux-x86_64.tar.gz" \
-    "easytier-v2.6.4-source.tar.gz" \
+    "easytier-v2.7.2-source.tar.gz" \
     "install.sh" \
     "online-install-v${BEHIFY_EASYMESH_VERSION}.sh")
 actual_assets=$(find "$output_dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
@@ -96,10 +96,10 @@ grep -Eq ' [* ]install\.sh$' "$output_dir/SHA256SUMS"
 grep -Fq "BEHIFY_VERSION=\"$BEHIFY_EASYMESH_VERSION\"" "$online_installer"
 grep -Fq "X86_64_SHA256=\"$x86_hash\"" "$online_installer"
 grep -Fq "AARCH64_SHA256=\"$aarch64_hash\"" "$online_installer"
-source_hash=$(awk -F= '$1 == "EASYTIER_SOURCE_SHA256" { print $2 }' "$repo_root/release/easytier-v2.6.4-assets.env")
-[[ "$(sha256sum "$output_dir/easytier-v2.6.4-source.tar.gz" | awk '{print $1}')" == "$source_hash" ]]
-tar -tzf "$output_dir/easytier-v2.6.4-source.tar.gz" | sed -n '1p' | \
-    grep -Fxq 'EasyTier-8428a89d2dabc94c97d370ec607c6ca142473626/'
+source_hash=$(awk -F= '$1 == "EASYTIER_SOURCE_SHA256" { print $2 }' "$repo_root/release/easytier-v2.7.2-assets.env")
+[[ "$(sha256sum "$output_dir/easytier-v2.7.2-source.tar.gz" | awk '{print $1}')" == "$source_hash" ]]
+tar -tzf "$output_dir/easytier-v2.7.2-source.tar.gz" | sed -n '1p' | \
+    grep -Fxq 'EasyTier-2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c/'
 
 if git -C "$repo_root" ls-files 'core/**' | grep -q .; then
     printf 'EasyTier runtime binaries remain tracked under core/.\n' >&2

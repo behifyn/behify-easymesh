@@ -169,7 +169,7 @@ write_legacy_mesh_configuration "$upgrade_root"
 old_mesh_env_hash=$(sha256sum "$upgrade_root/etc/behify-easymesh/mesh.env" | awk '{print $1}')
 touch "$upgrade_root/systemctl-state/active" "$upgrade_root/systemctl-state/enabled"
 run_installer "$upgrade_root" env
-"$upgrade_root/root/easytier/easytier-core" --version | grep -Fq '2.6.4'
+"$upgrade_root/root/easytier/easytier-core" --version | grep -Fq '2.7.2'
 [[ -f "$upgrade_root/systemctl-state/active" && -f "$upgrade_root/systemctl-state/enabled" ]]
 grep -Fq 'stop easymesh.service' "$upgrade_root/systemctl-state/calls.log"
 grep -Fq 'start easymesh.service' "$upgrade_root/systemctl-state/calls.log"
