@@ -2,6 +2,8 @@
 
 Behify EasyMesh is a source-available Linux administration tool for an EasyTier mesh and an optional isolated Dokodemo-Door relay. Version `1.0.0` is the current stable release. It pins EasyTier `v2.6.4` and supports Linux `x86_64` and `aarch64`.
 
+This development branch targets EasyTier `v2.7.2`.
+
 Persian documentation: [README.fa.md](README.fa.md)
 
 ## Attribution and License
@@ -94,6 +96,6 @@ The published RC3 passed validate-and-build, native x86_64 and aarch64, package,
 
 If Behify EasyMesh has been useful to you, you can support its continued development and maintenance:
 
-- **USDT — TRON (TRC20):** `TP8wTGzJj6juM9RWnbnHczsd2aDbkV7AKE`
+- **USDT â€” TRON (TRC20):** `TP8wTGzJj6juM9RWnbnHczsd2aDbkV7AKE`
 
 Please send only USDT over the TRON (TRC20) network. Using a different asset or network may result in permanent loss.

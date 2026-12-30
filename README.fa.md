@@ -4,6 +4,8 @@
 
 Behify EasyMesh ابزاری source-available برای مدیریت شبکه EasyTier و رله اختیاری و ایزوله Dokodemo-Door روی لینوکس است. نسخه `1.0.0` نسخه پایدار فعلی است، از EasyTier `v2.6.4` استفاده می‌کند و معماری‌های `x86_64` و `aarch64` را پشتیبانی می‌کند.
 
+این شاخهٔ توسعه از EasyTier `v2.7.2` استفاده می‌کند.
+
 ## ارتباط با پروژه اصلی و مجوز
 
 این پروژه بر پایه [Easy-Mesh نوشته Musixal](https://github.com/Musixal/Easy-Mesh) ساخته شده است. فایل‌های `LICENSE` و `NOTICE` بدون تغییر حفظ شده‌اند. [EasyTier](https://github.com/EasyTier/EasyTier) و Xray-core رله، پروژه‌های بالادستی جداگانه‌اند؛ جزئیات در [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) آمده است.

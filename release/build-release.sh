@@ -3,7 +3,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ASSET_METADATA="$REPO_ROOT/release/easytier-v2.6.4-assets.env"
+ASSET_METADATA="$REPO_ROOT/release/easytier-v2.7.2-assets.env"
 VERSION_METADATA="$REPO_ROOT/versions.env"
 OUTPUT_DIR="${1:-$REPO_ROOT/release-output}"
 CACHE_DIR="${BEHIFY_RELEASE_CACHE:-$REPO_ROOT/.release-cache}"
@@ -28,10 +28,10 @@ trap 'exit 143' TERM
 
 # shellcheck source=../versions.env
 . "$VERSION_METADATA"
-# shellcheck source=easytier-v2.6.4-assets.env
+# shellcheck source=easytier-v2.7.2-assets.env
 . "$ASSET_METADATA"
 [[ "$BEHIFY_EASYMESH_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || die "Invalid Behify release version metadata."
-[[ "$EASYTIER_VERSION" == "v2.6.4" ]] || die "Unexpected EasyTier release version metadata."
+[[ "$EASYTIER_VERSION" == "v2.7.2" ]] || die "Unexpected EasyTier release version metadata."
 for command_name in curl sha256sum unzip tar awk grep od tr find sort install mktemp sed git cp chmod mkdir rm mv basename cmp; do
     require_command "$command_name"
 done
@@ -153,8 +153,8 @@ build_architecture_package() {
     verify_elf_architecture "$extract_dir/easytier-core" "$architecture"
     verify_elf_architecture "$extract_dir/easytier-cli" "$architecture"
     if [[ "$(host_architecture)" == "$architecture" ]]; then
-        [[ "$(reported_version "$extract_dir/easytier-core")" == "2.6.4" ]] || die "Core version mismatch for $architecture"
-        [[ "$(reported_version "$extract_dir/easytier-cli")" == "2.6.4" ]] || die "CLI version mismatch for $architecture"
+        [[ "$(reported_version "$extract_dir/easytier-core")" == "2.7.2" ]] || die "Core version mismatch for $architecture"
+        [[ "$(reported_version "$extract_dir/easytier-cli")" == "2.7.2" ]] || die "CLI version mismatch for $architecture"
         printf 'Native runtime validation passed for %s.\n' "$architecture"
     else
         printf 'Static ELF/hash validation passed for %s; native execution remains a release gate.\n' "$architecture"

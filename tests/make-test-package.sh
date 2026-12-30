@@ -16,11 +16,11 @@ cp -a "$repo_root/docs" "$repo_root/licenses" "$destination/"
 
 cat > "$destination/core/easytier-core" <<'EOF'
 #!/usr/bin/env bash
-printf 'easytier-core 2.6.4-test\n'
+printf 'easytier-core 2.7.2-test\n'
 EOF
 cat > "$destination/core/easytier-cli" <<'EOF'
 #!/usr/bin/env bash
-printf 'easytier-cli 2.6.4-test\n'
+printf 'easytier-cli 2.7.2-test\n'
 EOF
 chmod 0755 "$destination/easymesh" "$destination/install.sh" "$destination/uninstall.sh" \
     "$destination/relay-manager" "$destination/core/easytier-core" "$destination/core/easytier-cli"
