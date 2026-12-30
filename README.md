@@ -1,8 +1,6 @@
 # Behify EasyMesh
 
-Behify EasyMesh is a source-available Linux administration tool for an EasyTier mesh and an optional isolated Dokodemo-Door relay. Version `1.0.0` is the current stable release. It pins EasyTier `v2.6.4` and supports Linux `x86_64` and `aarch64`.
-
-This development branch targets EasyTier `v2.7.2`.
+Behify EasyMesh is a source-available Linux administration tool for an EasyTier mesh and an optional isolated Dokodemo-Door relay. This branch prepares **v1.1.0-rc.1** for Linux `x86_64` and `aarch64` with EasyTier **v2.7.2**. The stable channel still points to v1.0.0.
 
 Persian documentation: [README.fa.md](README.fa.md)
 
@@ -37,30 +35,30 @@ To install and then launch the stable release in one command:
 curl -fsSL https://github.com/behifyn/behify-easymesh/releases/latest/download/install.sh -o /tmp/behify-install.sh && sudo bash /tmp/behify-install.sh && sudo easymesh
 ```
 
-The exact v1.0.0 bootstrap can also be installed directly:
+For **v1.1.0-rc.1**, use the matching [local build and verification checklist](docs/release-checklist-v1.1.0-rc.1.md). The following versioned examples apply once the candidate assets are available:
 
 ```bash
-curl -fsSL https://github.com/behifyn/behify-easymesh/releases/download/v1.0.0/install.sh | sudo bash
+curl -fsSL https://github.com/behifyn/behify-easymesh/releases/download/v1.1.0-rc.1/install.sh | sudo bash
 ```
 
-The pipe forms are convenient but do not independently verify the bootstrap. The recommended stable flow is download-first verification:
+To check the candidate bootstrap before running it:
 
 ```bash
-version=v1.0.0
+version=v1.1.0-rc.1
 curl -fLO "https://github.com/behifyn/behify-easymesh/releases/download/$version/install.sh"
 curl -fLO "https://github.com/behifyn/behify-easymesh/releases/download/$version/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | sha256sum -c -
 sudo bash install.sh
 ```
 
-The versioned `online-install-v1.0.0.sh` has identical bytes to `install.sh`. Both detect the host architecture, download the matching immutable package, verify its SHA-256, validate archive paths, and invoke the offline package installer.
+The versioned `online-install-v1.1.0-rc.1.sh` has identical bytes to `install.sh`. Both detect the host architecture, download the matching immutable package, verify its SHA-256, validate archive paths, and invoke the offline package installer.
 
 For a strict offline install, transfer the matching package and `SHA256SUMS` to the target:
 
 ```bash
-grep 'behify-easymesh-v1.0.0-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf behify-easymesh-v1.0.0-linux-x86_64.tar.gz
-cd behify-easymesh-v1.0.0-linux-x86_64
+grep 'behify-easymesh-v1.1.0-rc.1-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf behify-easymesh-v1.1.0-rc.1-linux-x86_64.tar.gz
+cd behify-easymesh-v1.1.0-rc.1-linux-x86_64
 sudo EASYMESH_OFFLINE=1 bash install.sh
 ```
 
@@ -77,6 +75,10 @@ Opening the menu never downloads or replaces EasyTier. **Connect to the Mesh Net
 
 The root-only files `/etc/behify-easymesh/mesh.env` and `/etc/behify-easymesh/easytier.toml` are mode `0600`. The managed service reads the secret through the private config, keeps it out of process arguments, and uses WARN console logging to avoid EasyTier's INFO-level effective-config output. Menu option 5 reveals the stored secret only when explicitly selected.
 
+Choose **14) Edit Mesh Configuration** to update an existing mesh. In **Manage Peers**, select `e`, choose the peer number and enter the new address. Keep its port and protocol with Enter. Review with **9** before applying. Deleting the last peer preserves the listeners.
+
+Upgrades recognize the original EasyMesh literal-secret unit and managed installations. The installer validates the settings, saves a private backup, and switches to the managed configuration. Ambiguous layouts stop the upgrade. Treat old backups and historical logs as sensitive. See [migration and rollback](docs/operations.md#mesh-service-migration).
+
 See [Configuration](docs/configuration.md) for mesh and relay settings, and [Operations](docs/operations.md) for upgrades, rollback, service paths, diagnostics, and removal.
 
 ## Connectivity Notes
@@ -89,7 +91,6 @@ Peer and Peer-Center views use EasyTier's terminal formatting. Routes uses `watc
 
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Never include a live mesh secret or server credential in public reports.
 
-The published RC3 passed validate-and-build, native x86_64 and aarch64, package, strict-offline, and real-systemd CI gates. It also passed real installation on two x86_64 servers with both services active and enabled, DIRECT/P2P routing, and bidirectional ping with 0% packet loss. Stable v1.0.0 promotes that tested runtime and behavior without networking or service changes.
 
 
 ## Support the Project
