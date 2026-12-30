@@ -187,8 +187,8 @@ verify_candidate_runtime() {
     elif [[ -z "$TEST_ROOT" ]]; then
         die "BEHIFY_TEST_MODE requires BEHIFY_TEST_ROOT."
     fi
-    [[ "$(reported_version "$staged_core")" == "2.6.4" ]] || die "easytier-core did not report version 2.6.4."
-    [[ "$(reported_version "$staged_cli")" == "2.6.4" ]] || die "easytier-cli did not report version 2.6.4."
+    [[ "$(reported_version "$staged_core")" == "2.7.2" ]] || die "easytier-core did not report version 2.7.2."
+    [[ "$(reported_version "$staged_cli")" == "2.7.2" ]] || die "easytier-cli did not report version 2.7.2."
 }
 
 verify_package() {
@@ -204,7 +204,7 @@ verify_package() {
     cli_hash=$(manifest_value easytier_cli_sha256) || die "Release manifest has no unique CLI hash."
     files_hash=$(manifest_value files_manifest_sha256) || die "Release manifest has no unique file-manifest hash."
     [[ "$manifest_version" == "$BEHIFY_EASYMESH_VERSION" ]] || die "Package version '$manifest_version' does not match versions.env."
-    [[ "$easytier_version" == "v2.6.4" ]] || die "Unsupported EasyTier package version '$easytier_version'."
+    [[ "$easytier_version" == "v2.7.2" ]] || die "Unsupported EasyTier package version '$easytier_version'."
     [[ "$manifest_arch" == "$architecture" ]] || die "Package architecture '$manifest_arch' does not match system architecture '$architecture'."
     [[ "$core_hash" =~ ^[0-9a-f]{64}$ && "$cli_hash" =~ ^[0-9a-f]{64}$ && "$files_hash" =~ ^[0-9a-f]{64}$ ]] || die "Release manifest contains an invalid SHA-256 value."
     [[ "$(sha256sum "$FILES_MANIFEST" | awk '{print $1}')" == "$files_hash" ]] || die "Package file-manifest hash mismatch."
@@ -250,8 +250,8 @@ installed_runtime_matches() {
     [[ -f "$CORE_DIR/easytier-cli" && ! -L "$CORE_DIR/easytier-cli" && -x "$CORE_DIR/easytier-cli" ]] || return 1
     [[ "$(sha256sum "$CORE_DIR/easytier-core" | awk '{print $1}')" == "$expected_core_hash" ]] || return 1
     [[ "$(sha256sum "$CORE_DIR/easytier-cli" | awk '{print $1}')" == "$expected_cli_hash" ]] || return 1
-    [[ "$(reported_version "$CORE_DIR/easytier-core")" == "2.6.4" ]] || return 1
-    [[ "$(reported_version "$CORE_DIR/easytier-cli")" == "2.6.4" ]]
+    [[ "$(reported_version "$CORE_DIR/easytier-core")" == "2.7.2" ]] || return 1
+    [[ "$(reported_version "$CORE_DIR/easytier-cli")" == "2.7.2" ]]
 }
 
 service_is_owned() {
@@ -374,7 +374,7 @@ activate_runtime() {
     local expected_core_hash="$1" expected_cli_hash="$2"
 
     if installed_runtime_matches "$expected_core_hash" "$expected_cli_hash"; then
-        printf 'EasyTier v2.6.4 runtime is already verified; binaries were not replaced.\n'
+        printf 'EasyTier v2.7.2 runtime is already verified; binaries were not replaced.\n'
         return 0
     fi
     [[ "$SERVICE_WAS_ACTIVE" != "1" ]] || systemctl stop easymesh.service >/dev/null 2>&1
@@ -457,7 +457,7 @@ validate_service_after_upgrade() {
             if [[ "$TEST_MODE" != "1" ]]; then
                 [[ -x "/proc/$pid/exe" ]] || service_validation_failed 'service MainPID executable is unavailable.'
                 running_version=$(reported_version "/proc/$pid/exe")
-                [[ "$running_version" == "2.6.4" ]] || service_validation_failed 'service MainPID did not report EasyTier 2.6.4.'
+                [[ "$running_version" == "2.7.2" ]] || service_validation_failed 'service MainPID did not report EasyTier 2.7.2.'
             fi
             [[ "$attempt" == "4" ]] || sleep 1
         done
@@ -489,7 +489,7 @@ done
 # shellcheck source=versions.env
 . "$VERSION_FILE"
 [[ "$BEHIFY_EASYMESH_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || die "Package version metadata is invalid."
-[[ "$EASYTIER_VERSION" == "v2.6.4" ]] || die "Package EasyTier version metadata is invalid."
+[[ "$EASYTIER_VERSION" == "v2.7.2" ]] || die "Package EasyTier version metadata is invalid."
 [[ ! -L "$INSTALL_DIR" ]] || die "Refusing to use a symlinked Behify installation directory."
 [[ ! -L "$CORE_DIR" && ! -L "$BACKUP_PARENT" ]] || die "Refusing to use a symlinked runtime or backup root."
 [[ ! -L "$INSTALL_DIR/relay" ]] || die "Refusing to migrate a symlinked Behify relay directory."
@@ -524,7 +524,7 @@ printf '%s\n' \
     'Behify EasyMesh installed successfully.' \
     'Installed path: /opt/behify-easymesh' \
     'Command path: /usr/local/bin/easymesh -> /opt/behify-easymesh/easymesh' \
-    "Runtime: EasyTier v2.6.4 ($ARCHITECTURE)" \
+    "Runtime: EasyTier v2.7.2 ($ARCHITECTURE)" \
     "Backup: ${BACKUP_DIR#$TEST_ROOT}" \
     '' \
     'Run: sudo easymesh'

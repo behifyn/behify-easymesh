@@ -21,8 +21,35 @@ trap 'rm -rf -- "$test_root"' EXIT
 tar -xzf "$archive" -C "$test_root"
 package_dir="$test_root/behify-easymesh-v${BEHIFY_EASYMESH_VERSION}-linux-${architecture}"
 
-"$package_dir/core/easytier-core" --version | grep -Fq '2.6.4'
-"$package_dir/core/easytier-cli" --version | grep -Fq '2.6.4'
+"$package_dir/core/easytier-core" --version | grep -Fq '2.7.2'
+"$package_dir/core/easytier-cli" --version | grep -Fq '2.7.2'
+
+# Check the managed TOML and unit arguments with the packaged core, offline.
+(
+    set --
+    export EASYMESH_SOURCE_ONLY=1
+    source "$package_dir/easymesh"
+    NETWORK_SECRET=NativeValidationMarker-123
+    write_mesh_core_config "$test_root/easytier.toml"
+    cp "$test_root/easytier.toml" "$test_root/original.toml"
+    for protocol in tcp udp ws wss; do
+        for direction in listener initiator; do
+            peers=()
+            if [[ "$direction" == initiator ]]; then
+                peers=(--peers "$protocol://192.0.2.1:2090" "$protocol://[2001:db8::1]:2091")
+            fi
+            if ! EASYMESH_NETWORK_SECRET="$NETWORK_SECRET" "$package_dir/core/easytier-core" \
+                --config-file "$test_root/easytier.toml" --console-log-level warn --check-config \
+                -i 10.144.144.1 "${peers[@]}" --hostname config-test --default-protocol "$protocol" \
+                --listeners "$protocol://[::]:2090" "$protocol://0.0.0.0:2090" \
+                --multi-thread --disable-ipv6 > "$test_root/validation.log" 2>&1; then
+                echo "Core configuration validation failed for $protocol ($direction)." >&2
+                exit 1
+            fi
+            cmp "$test_root/original.toml" "$test_root/easytier.toml"
+        done
+    done
+)
 
 mock_bin="$test_root/network-bin"
 install_root="$test_root/rootfs"
@@ -50,8 +77,8 @@ for pass in 1 2; do
         bash "$package_dir/install.sh"
 done
 
-"$install_root/root/easytier/easytier-core" --version | grep -Fq '2.6.4'
-"$install_root/root/easytier/easytier-cli" --version | grep -Fq '2.6.4'
+"$install_root/root/easytier/easytier-core" --version | grep -Fq '2.7.2'
+"$install_root/root/easytier/easytier-cli" --version | grep -Fq '2.7.2'
 [[ -L "$install_root/usr/local/bin/easymesh" ]]
 [[ "$(readlink "$install_root/usr/local/bin/easymesh")" == '/opt/behify-easymesh/easymesh' ]]
 printf 'Native %s package and strict-offline installation checks passed.\n' "$architecture"

@@ -98,7 +98,7 @@ fi
 EASYMESH_SOURCE_ONLY=1
 
 clear() { :; }
-get_main_core_version() { printf '2.6.4\n'; }
+get_main_core_version() { printf '2.7.2\n'; }
 get_service_status() { printf 'inactive\n'; }
 display_menu > "$test_root/menu.out"
 [[ "$(grep -Fc 'EasyTier:' "$test_root/menu.out")" == '1' ]]

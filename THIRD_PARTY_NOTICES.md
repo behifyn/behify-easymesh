@@ -10,15 +10,15 @@ Project: https://github.com/Musixal/Easy-Mesh
 
 ## EasyTier
 
-Release packages include unmodified `easytier-core` and `easytier-cli` binaries from EasyTier v2.6.4. EasyTier is a separate upstream project licensed under the GNU Lesser General Public License v3.0.
+Release packages include unmodified `easytier-core` and `easytier-cli` binaries from EasyTier v2.7.2. EasyTier is a separate upstream project licensed under the GNU Lesser General Public License v3.0.
 
 Project: https://github.com/EasyTier/EasyTier
 
-Corresponding source commit: https://github.com/EasyTier/EasyTier/archive/8428a89d2dabc94c97d370ec607c6ca142473626.tar.gz
+Corresponding source commit: https://github.com/EasyTier/EasyTier/archive/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c.tar.gz
 
-SHA-256: `37fb83c61d16e5a1a88354eb96d0caf526748ffd92364ac22ffad09316bb337c`
+SHA-256: `7e6201bbe478aeeb7729338ebc571dbc19a9e6475a1de3fdd727f49ea485141c`
 
-The release process publishes the exact v2.6.4 source archive as a separate release asset. See [`licenses/EasyTier-LGPL-3.0.txt`](licenses/EasyTier-LGPL-3.0.txt).
+The release process publishes the exact v2.7.2 source archive as a separate release asset. See [`licenses/EasyTier-LGPL-3.0.txt`](licenses/EasyTier-LGPL-3.0.txt).
 
 ## Xray-core
 
