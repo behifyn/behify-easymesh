@@ -187,6 +187,56 @@ if grep -R -Fq "$secret_marker" "$audit_dir" "$service_file" "$mesh_core_config"
     die "Mesh editing exposed the network secret."
 fi
 
+# Historical unmarked EasyMesh service. The old runtime predates private
+# transport; test the new process and audit only entries since the upgrade.
+systemctl stop easymesh.service
+rm -f -- "$mesh_env_file" "$mesh_core_config"
+legacy_secret=MeshLegacyCiWitness-XYZ
+cat > "$service_file" <<EOF
+[Unit]
+Description=EasyMesh Network Service
+After=network.target
+
+[Service]
+Type=simple
+PrivateNetwork=yes
+ExecStart=/root/easytier/easytier-core -i 10.254.254.1 --hostname legacy-ci --network-secret $legacy_secret --default-protocol tcp --listeners tcp://127.0.0.1:29999 --disable-ipv6
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl start easymesh.service
+journalctl --sync
+journalctl -u easymesh.service --no-pager -n 1 --show-cursor > "$work_dir/before-migration"
+cursor=$(sed -n 's/^-- cursor: //p' "$work_dir/before-migration")
+[[ -n "$cursor" ]]
+literal_audit="$work_dir/migration-audit"
+mkdir "$literal_audit"
+EASYMESH_OFFLINE=1 bash "$package_dir/install.sh" >"$literal_audit/install" 2>&1
+systemctl is-active --quiet easymesh.service
+if systemctl is-enabled --quiet easymesh.service; then die "Service enablement changed."; fi
+pid=$(systemctl show -p MainPID --value easymesh.service)
+tr '\0' ' ' < "/proc/$pid/cmdline" > "$literal_audit/argv"
+grep -Fq -- '--hostname legacy-ci' "$literal_audit/argv"
+grep -Fq -- '--listeners tcp://127.0.0.1:29999' "$literal_audit/argv"
+grep -Fq -- '--disable-ipv6' "$literal_audit/argv"
+grep -Fqx 'EASYMESH_PEERS=""' "$mesh_env_file"
+grep -Fqx "EASYMESH_NETWORK_SECRET=\"$legacy_secret\"" "$mesh_env_file"
+[[ "$(stat -c '%u:%a' "$mesh_env_file")" == 0:600 && "$(stat -c '%u:%a' "$mesh_core_config")" == 0:600 ]]
+systemctl cat easymesh.service > "$literal_audit/unit"
+systemctl status easymesh.service --no-pager > "$literal_audit/status"
+systemctl show easymesh.service --no-pager > "$literal_audit/show"
+journalctl --sync
+journalctl -u easymesh.service --after-cursor="$cursor" --no-pager -o cat > "$literal_audit/journal"
+[[ -s "$literal_audit/journal" ]]
+if grep -RFq "$legacy_secret" "$literal_audit" "$service_file" "$mesh_core_config" ||
+   grep -Fq -- '--network-secret' "$literal_audit/argv" "$service_file"; then
+    die "Literal migration exposed the legacy secret."
+fi
+printf 'Real legacy migration and confidentiality checks passed.\n'
+
 # Inactive and enabled must remain inactive and enabled.
 systemctl stop easymesh.service
 systemctl enable easymesh.service
@@ -202,6 +252,12 @@ write_fake_runtime
 old_core_hash=$(sha256sum "$runtime_dir/easytier-core" | awk '{print $1}')
 old_cli_hash=$(sha256sum "$runtime_dir/easytier-cli" | awk '{print $1}')
 write_service --behify-invalid-ci-option
+cp "$service_file" "$work_dir/invalid-unit"
+if EASYMESH_OFFLINE=1 bash "$package_dir/install.sh" >"$work_dir/preflight.log" 2>&1; then
+    die "Unsupported arguments survived migration preflight."
+fi
+cmp "$work_dir/invalid-unit" "$service_file"
+write_service
 systemctl start easymesh.service
 invalid_fixture_log="$work_dir/invalid-fixture.log"
 if "$package_dir/core/easytier-core" --behify-invalid-ci-option --version >"$invalid_fixture_log" 2>&1; then
@@ -209,10 +265,25 @@ if "$package_dir/core/easytier-core" --behify-invalid-ci-option --version >"$inv
 fi
 grep -Eiq 'unknown|unexpected|invalid' "$invalid_fixture_log" || die "Negative service fixture did not report an invalid argument."
 negative_install_log="$work_dir/negative-install.log"
-if EASYMESH_OFFLINE=1 bash "$package_dir/install.sh" >"$negative_install_log" 2>&1; then
+# Inject the same failure only after activation. Never require the installer
+# to accept arbitrary arguments from an existing unit to exercise rollback.
+mkdir "$work_dir/inject"
+cat > "$work_dir/inject/systemctl" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+if [[ "$1" == start && "$2" == easymesh.service && ! -f "$TEST_TRIGGER" ]]; then
+    touch "$TEST_TRIGGER"
+    sed -i '/^ExecStart=/s/$/ --behify-invalid-ci-option/' /etc/systemd/system/easymesh.service
+    /usr/bin/systemctl daemon-reload
+fi
+exec /usr/bin/systemctl "$@"
+EOF
+chmod +x "$work_dir/inject/systemctl"
+if TEST_TRIGGER="$work_dir/injected" PATH="$work_dir/inject:$PATH" EASYMESH_OFFLINE=1 bash "$package_dir/install.sh" >"$negative_install_log" 2>&1; then
     cat "$negative_install_log" >&2
     die "Installer accepted a runtime whose managed service could not start."
 fi
+[[ -f "$work_dir/injected" ]]
 grep -Fq 'Service validation failed:' "$negative_install_log"
 grep -Fq 'Service validation state:' "$negative_install_log"
 [[ "$(sha256sum "$runtime_dir/easytier-core" | awk '{print $1}')" == "$old_core_hash" ]]

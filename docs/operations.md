@@ -23,7 +23,22 @@ sudo test ! -e /root/easytier/reset.sh || sudo stat /root/easytier/reset.sh
 sudo crontab -l 2>/dev/null | grep -F '/root/easytier/reset.sh' || true
 ```
 
-The installer refuses an unattended upgrade while either legacy marker exists. For a recognized RC1 service, RC2 and later candidates preserve `mesh.env` and its network options while migrating only the service's secret transport to the root-only EasyTier config. Candidate runtime and config validation happen before activation. Active/inactive and enabled/disabled states are preserved; failure restores the previous application, runtime pair, service file, private config, command path, and active state.
+The installer refuses an unattended upgrade while either legacy marker exists. Arrange separately authorized cleanup before retrying.
+
+## Mesh service migration
+
+The offline installer recognizes the following configurations in `/etc/systemd/system/easymesh.service`:
+
+- A v1.0.0 managed unit keeps its existing settings and private files. RC1 units using the managed secret placeholder move to the same private TOML transport.
+- The original EasyMesh network unit invokes `/root/easytier/easytier-core` directly. Its generated argument order is mesh IP, optional peers, hostname, literal network secret, default protocol, listeners, then the optional multi-thread, encryption-disable and IPv6-disable flags. The historical EasyMesh and Behify EasyMesh network descriptions are recognized. A single plain or simply quoted secret must satisfy the current secret policy.
+
+Before stopping the service, the installer treats the unit as data, checks the command against the supported layouts, validates the settings and checks the staged configuration with the pinned core. It rejects custom commands, duplicate directives, expansions in literal values, overrides, symlinks, unknown options and conflicts with existing private settings. Keep the installation intact and review an unsupported layout privately. Do not copy a legacy command into a shell or public issue.
+
+For a literal unit, the installer keeps the original under the printed backup directory in `mesh/easymesh.service` (0600). The backed-up unit contains the old secret. Protect the entire backup tree. The replacement uses the managed environment and private TOML (both 0600). Peer order, listener-only operation, addresses, ports, protocols, encryption, multi-thread, IPv6 and startup state are preserved. No new transport, routing or relay features are enabled.
+
+If activation fails, the installer restores the previous application, runtime pair, command and service state. Once a literal unit has been converted, rollback keeps the private configuration with the previous network settings. Restoring the raw unit would expose the secret on the next launch. If the previous runtime cannot start with private configuration, check the rollback result and use the protected backup for manual recovery. Never restart a literal-secret unit.
+
+An older process, unit or journal may already have exposed its secret. After verifying the upgrade, coordinate a secret rotation across mesh members if exposure is suspected. The installer leaves historical journals intact.
 
 ## Diagnostics
 

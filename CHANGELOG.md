@@ -2,6 +2,13 @@
 
 All notable changes to Behify EasyMesh are documented here.
 
+## [1.1.0-rc.1]
+
+- Pin EasyTier core, CLI and corresponding source to v2.7.2. Keep the existing routing, relay and transport defaults. DERP, FEC and secure mode require separate configuration.
+- Add **14) Edit Mesh Configuration**. Manage individual peers, keep a listener-only node, and review or cancel changes. Secret changes require a separate confirmation.
+- Validate and migrate recognized literal-secret and RC1 units to private configuration. Back up the old unit privately, preserve startup state and roll back failed activations without relaunching a literal secret.
+- Reject ambiguous commands, unsafe paths and unsupported overrides before service activation. Installer failure diagnostics omit historical journal messages.
+
 ## [1.0.0] - 2026-09-05
 
 ### Stable Promotion

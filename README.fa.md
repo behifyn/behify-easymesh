@@ -2,9 +2,7 @@
 
 # Behify EasyMesh
 
-Behify EasyMesh ابزاری source-available برای مدیریت شبکه EasyTier و رله اختیاری و ایزوله Dokodemo-Door روی لینوکس است. نسخه `1.0.0` نسخه پایدار فعلی است، از EasyTier `v2.6.4` استفاده می‌کند و معماری‌های `x86_64` و `aarch64` را پشتیبانی می‌کند.
-
-این شاخهٔ توسعه از EasyTier `v2.7.2` استفاده می‌کند.
+Behify EasyMesh ابزاری source-available برای مدیریت شبکه EasyTier و رله اختیاری و ایزوله Dokodemo-Door روی لینوکس است. این شاخه نسخهٔ آزمایشی **v1.1.0-rc.1** را با EasyTier **v2.7.2** برای لینوکس روی `x86_64` و `aarch64` آماده می‌کند. مسیر پایدار همچنان به v1.0.0 اشاره می‌کند.
 
 ## ارتباط با پروژه اصلی و مجوز
 
@@ -45,12 +43,12 @@ curl -fsSL https://github.com/behifyn/behify-easymesh/releases/latest/download/i
 
 <div dir="rtl">
 
-نصب مستقیم نسخه دقیق v1.0.0 نیز با این فرمان ممکن است:
+برای ساخت و بررسی محلی نسخهٔ آزمایشی، [چک‌لیست انتشار](docs/release-checklist-v1.1.0-rc.1.md) را بخوانید. فرمان‌های نسخه‌دار زیر پس از در دسترس بودن فایل‌های همین نامزد قابل استفاده‌اند.
 
 </div>
 
 ```bash
-curl -fsSL https://github.com/behifyn/behify-easymesh/releases/download/v1.0.0/install.sh | sudo bash
+curl -fsSL https://github.com/behifyn/behify-easymesh/releases/download/v1.1.0-rc.1/install.sh | sudo bash
 ```
 
 <div dir="rtl">
@@ -60,7 +58,7 @@ curl -fsSL https://github.com/behifyn/behify-easymesh/releases/download/v1.0.0/i
 </div>
 
 ```bash
-version=v1.0.0
+version=v1.1.0-rc.1
 curl -fLO "https://github.com/behifyn/behify-easymesh/releases/download/$version/install.sh"
 curl -fLO "https://github.com/behifyn/behify-easymesh/releases/download/$version/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | sha256sum -c -
@@ -69,16 +67,16 @@ sudo bash install.sh
 
 <div dir="rtl">
 
-فایل نسخه‌دار `online-install-v1.0.0.sh` از نظر بایت با `install.sh` یکسان است. هر دو معماری را تشخیص می‌دهند، بسته ثابت همان معماری را می‌گیرند، SHA-256 و مسیرهای archive را بررسی می‌کنند و سپس نصب‌کننده آفلاین داخل بسته را اجرا می‌کنند.
+فایل نسخه‌دار `online-install-v1.1.0-rc.1.sh` از نظر بایت با `install.sh` یکسان است. هر دو معماری را تشخیص می‌دهند، بسته ثابت همان معماری را می‌گیرند، SHA-256 و مسیرهای archive را بررسی می‌کنند و سپس نصب‌کننده آفلاین داخل بسته را اجرا می‌کنند.
 
 برای نصب کاملا آفلاین، بسته مناسب و `SHA256SUMS` را به سرور منتقل کنید:
 
 </div>
 
 ```bash
-grep 'behify-easymesh-v1.0.0-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf behify-easymesh-v1.0.0-linux-x86_64.tar.gz
-cd behify-easymesh-v1.0.0-linux-x86_64
+grep 'behify-easymesh-v1.1.0-rc.1-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf behify-easymesh-v1.1.0-rc.1-linux-x86_64.tar.gz
+cd behify-easymesh-v1.1.0-rc.1-linux-x86_64
 sudo EASYMESH_OFFLINE=1 bash install.sh
 ```
 
@@ -101,6 +99,10 @@ easymesh --version
 
 فایل‌های `/etc/behify-easymesh/mesh.env` و `/etc/behify-easymesh/easytier.toml` فقط برای root و با سطح دسترسی `0600` هستند. سرویس مدیریت‌شده secret را از config خصوصی می‌خواند، آن را وارد آرگومان process نمی‌کند و برای جلوگیری از ثبت effective config در سطح INFO، گزارش کنسول را روی WARN می‌گذارد. گزینه ۵ منو فقط با درخواست مستقیم کاربر secret ذخیره‌شده را نشان می‌دهد.
 
+برای تغییر تنظیمات فعلی، گزینهٔ **14) Edit Mesh Configuration** را بزنید. در **Manage Peers** کلید `e` و شمارهٔ مقصد را انتخاب کنید و نشانی جدید را بنویسید. با دو بار Enter پورت و پروتکل حفظ می‌شوند. گزینهٔ ۹ تغییرات را پیش از اعمال نشان می‌دهد. حذف آخرین مقصد، شنونده‌ها را برای ارتباط ورودی حفظ می‌کند.
+
+نصب‌کننده برای سرویس‌های شناخته‌شدهٔ قدیمی که رمز شبکه را در فرمان اجرا دارند، پیش از ارتقا تنظیمات را اعتبارسنجی می‌کند و نسخهٔ پشتیبان خصوصی می‌گیرد. سپس رمز را به تنظیمات مخصوص root منتقل می‌کند. ساختار مبهم باعث توقف نصب می‌شود. نسخه‌های پشتیبان و لاگ‌های قدیمی را محرمانه نگه دارید. [راهنمای مهاجرت و بازگشت](docs/operations.md#mesh-service-migration)
+
 برای جزئیات به [تنظیمات](docs/configuration.md) و [عملیات و نگهداری](docs/operations.md) مراجعه کنید.
 
 ## نکات اتصال
@@ -113,7 +115,6 @@ easymesh --version
 
 آسیب‌پذیری‌ها را طبق [SECURITY.md](SECURITY.md) به صورت خصوصی گزارش کنید. secret واقعی mesh یا اطلاعات ورود سرور را در گزارش عمومی قرار ندهید.
 
-نسخه منتشرشده RC3 همه مرحله‌های CI شامل validate-and-build، اجرای native روی x86_64 و aarch64، بررسی package، نصب strict-offline و آزمون real-systemd را با موفقیت گذراند. این نسخه همچنین روی دو سرور واقعی x86_64 نصب شد؛ هر دو سرویس active و enabled بودند، مسیر DIRECT/P2P برقرار شد و ping دوطرفه با ۰٪ packet loss موفق بود. نسخه پایدار v1.0.0 همان runtime و رفتار آزموده‌شده را بدون تغییر در شبکه یا سرویس‌ها ارتقا می‌دهد.
 
 ## حمایت از پروژه
 

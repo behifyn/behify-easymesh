@@ -284,4 +284,121 @@ run_installer "$command_root" env
 grep -Fqx '# Behify EasyMesh test command link' "$command_root/usr/local/bin/easymesh"
 find "$command_root/opt/behify-easymesh-backups" -type f -name command-easymesh -exec grep -Fq 'unrelated command' {} \;
 
+# Literal-secret service written by the original interactive installer.
+legacy_marker=LiteralLegacySecret-123
+write_literal() {
+    local root=$1 peers=${2-} options=${3-} secret=${4-$legacy_marker}
+    mkdir -p "$root/etc/systemd/system" "$root/systemctl-state"
+    cat > "$root/etc/systemd/system/easymesh.service" <<EOF
+[Unit]
+Description=EasyMesh Network Service
+After=network.target
+
+[Service]
+ExecStart=/root/easytier/easytier-core -i 10.77.0.4 $peers --hostname legacy-1 --network-secret $secret --default-protocol udp --listeners udp://[::]:2123 udp://0.0.0.0:2123 $options
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+literal_root="$test_root/literal"
+legacy_peers="--peers tcp://example.net:1234 udp://[2001:db8::1]:2211"
+legacy_flags="--multi-thread --disable-encryption --disable-ipv6"
+write_literal "$literal_root" "$legacy_peers" "$legacy_flags"
+literal_unit="$literal_root/etc/systemd/system/easymesh.service"
+literal_env="$literal_root/etc/behify-easymesh/mesh.env"
+literal_core="$literal_root/etc/behify-easymesh/easytier.toml"
+cp "$literal_unit" "$test_root/original.service"
+touch "$literal_root/systemctl-state/active"
+run_installer "$literal_root" env >"$test_root/literal.log" 2>&1
+test -f "$literal_root/systemctl-state/active"
+test ! -f "$literal_root/systemctl-state/enabled"
+grep -Fxq 'EASYMESH_IP="10.77.0.4"' "$literal_env"
+grep -Fxq 'EASYMESH_HOSTNAME="legacy-1"' "$literal_env"
+grep -Fxq "EASYMESH_PEERS=\"$legacy_peers\"" "$literal_env"
+grep -Fxq 'EASYMESH_LISTENERS="--listeners udp://[::]:2123 udp://0.0.0.0:2123"' "$literal_env"
+grep -Fxq 'EASYMESH_DEFAULT_PROTOCOL="udp"' "$literal_env"
+grep -Fxq 'EASYMESH_MULTI_THREAD="--multi-thread"' "$literal_env"
+grep -Fxq 'EASYMESH_ENCRYPTION="--disable-encryption"' "$literal_env"
+grep -Fxq 'EASYMESH_IPV6="--disable-ipv6"' "$literal_env"
+grep -Fxq "EASYMESH_NETWORK_SECRET=\"$legacy_marker\"" "$literal_env"
+grep -Fqx 'network_secret = "${EASYMESH_NETWORK_SECRET}"' "$literal_core"
+if grep -Fq -- "$legacy_marker" "$literal_unit" "$literal_core" "$test_root/literal.log"; then
+    echo 'Legacy secret appeared in a public migration surface.' >&2
+    exit 1
+fi
+cmp "$test_root/original.service" "$literal_root"/opt/behify-easymesh-backups/*/mesh/easymesh.service
+if [[ "$(uname -s)" == Linux ]]; then
+    [[ "$(stat -c %a "$literal_env")" == 600 && "$(stat -c %a "$literal_core")" == 600 ]]
+    [[ "$(stat -c %a "$literal_root"/opt/behify-easymesh-backups/*/mesh/easymesh.service)" == 600 ]]
+fi
+cp "$literal_env" "$test_root/unchanged.env"
+run_installer "$literal_root" env >>"$test_root/literal.log" 2>&1
+cmp "$test_root/unchanged.env" "$literal_env"
+
+reverse="$test_root/reverse"
+write_literal "$reverse" "" "" "\"$legacy_marker\""
+touch "$reverse/systemctl-state/enabled"
+run_installer "$reverse" env >>"$test_root/literal.log" 2>&1
+grep -Fxq 'EASYMESH_PEERS=""' "$reverse/etc/behify-easymesh/mesh.env"
+grep -Fxq 'EASYMESH_ENCRYPTION=""' "$reverse/etc/behify-easymesh/mesh.env"
+[[ ! -e "$reverse/systemctl-state/active" && -e "$reverse/systemctl-state/enabled" ]]
+
+# "=" form, plain single quotes, no flags, and an inactive upgrade.
+quoted="$test_root/quoted"
+write_literal "$quoted" "--peers ws://[2001:db8::8]:2090 wss://edge.example:443" "" "'$legacy_marker'"
+sed -i 's/--network-secret /--network-secret=/' "$quoted/etc/systemd/system/easymesh.service"
+run_installer "$quoted" env >>"$test_root/literal.log" 2>&1
+grep -Fxq 'EASYMESH_PEERS="--peers ws://[2001:db8::8]:2090 wss://edge.example:443"' "$quoted/etc/behify-easymesh/mesh.env"
+[[ ! -e "$quoted/systemctl-state/active" ]]
+
+for bad in duplicate reset conflicting_file invalid_literal bad_extension extra_service invalid_secret extra hook substitution continuation unknown collision symlink malformed; do
+    root="$test_root/bad-$bad"
+    write_literal "$root"
+    unit="$root/etc/systemd/system/easymesh.service"
+    case "$bad" in
+        reset) sed -i '/^ExecStart=/a ExecStart=' "$unit" ;;
+        conflicting_file) mkdir -p "$root/etc/behify-easymesh"; echo keep > "$root/etc/behify-easymesh/easytier.toml" ;;
+        invalid_literal) sed -i 's/--network-secret /--network-secret %H/' "$unit" ;;
+        bad_extension) sed -i '/^ExecStart=/s/$/ --secure-mode/' "$unit" ;;
+        extra_service) printf '[Service]\nUser=nobody\n' >> "$unit" ;;
+        invalid_secret) sed -i "s/$legacy_marker/short/" "$unit" ;;
+        duplicate) sed -i '/^ExecStart=/p' "$unit" ;;
+        extra) sed -i '/^ExecStart=/s/$/ --network-secret AnotherSecretMarker/' "$unit" ;;
+        hook) sed -i '/^ExecStart=/a ExecStartPre=/bin/false' "$unit" ;;
+        substitution) sed -i 's/legacy-1/$(touch touched)/' "$unit" ;;
+        continuation) sed -i '/^ExecStart=/s/$/\\/' "$unit" ;;
+        unknown) sed -i 's/--hostname/--port/' "$unit" ;;
+        collision) mkdir -p "$root/etc/behify-easymesh"; echo keep > "$root/etc/behify-easymesh/mesh.env" ;;
+        symlink) ln -s "$root/nonexistent" "$root/etc/behify-easymesh" ;;
+        malformed) sed -i 's/2123/99999/g' "$unit" ;;
+    esac
+    cp "$unit" "$root/before"
+    if (cd "$root" && run_installer "$root" env) > "$root/installer.log" 2>&1; then
+        echo "Unsafe literal layout accepted: $bad" >&2
+        exit 1
+    fi
+    cmp "$unit" "$root/before"
+    if [[ "$bad" == conflicting_file ]]; then
+        grep -Fxq keep "$root/etc/behify-easymesh/easytier.toml"
+    fi
+    [[ ! -e "$root/touched" && ! -e "$root/opt/behify-easymesh" && ! -e "$root/systemctl-state/calls.log" ]]
+    if grep -Fq "$legacy_marker" "$root/installer.log"; then exit 1; fi
+done
+
+# Old runtime and active state roll back, without relaunching the exposed argv.
+legacy_failure="$test_root/literal-failure"
+make_rollback_root "$legacy_failure"
+rm "$legacy_failure/etc/behify-easymesh/mesh.env"
+write_literal "$legacy_failure"
+touch "$legacy_failure/systemctl-state/fail-new-runtime"
+if run_installer "$legacy_failure" env >"$legacy_failure/log" 2>&1; then exit 1; fi
+grep -Fq 'Rollback completed' "$legacy_failure/log"
+grep -Fq '8.8.8-old' "$legacy_failure/root/easytier/easytier-core"
+[[ -f "$legacy_failure/systemctl-state/active" && -f "$legacy_failure/systemctl-state/enabled" ]]
+grep -Fxq "EASYMESH_NETWORK_SECRET=\"$legacy_marker\"" "$legacy_failure/etc/behify-easymesh/mesh.env"
+if grep -Fq "$legacy_marker" "$legacy_failure/log" "$legacy_failure/etc/systemd/system/easymesh.service"; then exit 1; fi
+
 printf 'Installer regression checks passed.\n'
